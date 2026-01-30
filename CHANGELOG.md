@@ -12,8 +12,6 @@ All notable changes to this project will be documented in this file.
 - `Response<T>` type: A wrapper around unary gRPC responses that hides the underlying tonic types.
 - `ResponseStream<T>` type: A wrapper around streaming responses with convenient methods like `collect()` and `next()`.
 - Re-exported key types (`Error`, `Response`, `RpcStatus`, `TransportError`, `ResponseStream`) at crate root for convenience.
-- `From<RpcStatus> for tonic::Status` conversion (behind `tonic-types` feature).
-- `From<Error> for tonic::Status` conversion (behind `tonic-types` feature) for easy error propagation to tonic-based gRPC servers.
 
 ### Changed
 
