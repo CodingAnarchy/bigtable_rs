@@ -44,7 +44,7 @@ pub async fn decode_read_rows_response_stream(
             let results = decode_read_rows_response_to_vec(response.chunks);
             iter(results)
         }
-        Err(e) => iter(vec![Err(Error::RpcError(e))]),
+        Err(e) => iter(vec![Err(Error::from(e))]),
     })
 }
 
@@ -223,5 +223,5 @@ pub fn decode_read_rows_response_to_vec(
         return rows;
     }
 
-    return rows;
+    rows
 }

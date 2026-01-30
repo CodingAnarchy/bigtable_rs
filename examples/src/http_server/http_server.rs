@@ -71,7 +71,7 @@ async fn post_handler(
     mut bigtable: BigTable,
 ) -> Result<Box<dyn Reply>, Rejection> {
     let request = MutateRowRequest {
-        table_name: bigtable.get_full_table_name(&TABLE_NAME),
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
         row_key: key.into_bytes(),
         mutations: vec![Mutation {
             mutation: Some(mutation::Mutation::SetCell(SetCell {
@@ -100,7 +100,7 @@ async fn get_handler(key: String, mut bigtable: BigTable) -> Result<Box<dyn Repl
     // read from table again
     // prepare a ReadRowsRequest
     let request = ReadRowsRequest {
-        table_name: bigtable.get_full_table_name(&TABLE_NAME),
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
         rows_limit: 10,
         rows: Some(RowSet {
             row_keys: vec![key.clone().into_bytes()],

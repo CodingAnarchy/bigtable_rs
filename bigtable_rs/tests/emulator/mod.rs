@@ -10,10 +10,12 @@
 use bigtable_rs::bigtable::{BigTableConnection, Error};
 use bigtable_rs::google::bigtable::v2::mutation;
 use bigtable_rs::google::bigtable::v2::mutation::SetCell;
+use bigtable_rs::google::bigtable::v2::read_modify_write_rule::Rule;
 use bigtable_rs::google::bigtable::v2::row_filter::{Chain, Filter};
 use bigtable_rs::google::bigtable::v2::row_range::{EndKey, StartKey};
 use bigtable_rs::google::bigtable::v2::{
-    MutateRowRequest, Mutation, ReadRowsRequest, RowFilter, RowRange, RowSet, SampleRowKeysRequest,
+    MutateRowRequest, Mutation, PingAndWarmRequest, ReadModifyWriteRowRequest, ReadModifyWriteRule,
+    ReadRowsRequest, RowFilter, RowRange, RowSet, SampleRowKeysRequest,
 };
 use futures_util::TryStreamExt;
 use std::time::Duration;
@@ -381,7 +383,8 @@ async fn test_sample_row_keys() {
     // We just verify the call succeeds
     let mut stream = response.unwrap();
     let mut count = 0;
-    while let Ok(Some(_)) = stream.message().await {
+    while let Some(result) = stream.next().await {
+        result.expect("Failed to get sample row key");
         count += 1;
     }
     // Sample row keys may return 0 results for small tables, which is valid
@@ -413,4 +416,200 @@ async fn test_read_nonexistent_row() {
 
     let rows = response.unwrap();
     assert!(rows.is_empty(), "Expected no rows for nonexistent key");
+}
+
+#[tokio::test]
+#[ignore = "requires BIGTABLE_EMULATOR_HOST"]
+async fn test_ping_and_warm() {
+    if !emulator_is_configured() {
+        panic!("BIGTABLE_EMULATOR_HOST must be set to run this test");
+    }
+
+    let connection: BigTableConnection = create_connection(true).await.expect("Failed to connect");
+    let mut bigtable = connection.client();
+
+    let request = PingAndWarmRequest {
+        name: format!("projects/{}/instances/{}", PROJECT_ID, INSTANCE_NAME),
+        ..PingAndWarmRequest::default()
+    };
+
+    let response = bigtable.ping_and_warm(request).await;
+    assert!(
+        response.is_ok(),
+        "Failed to ping and warm: {:?}",
+        response.err()
+    );
+
+    // The response should be successful
+    let _response = response.unwrap();
+    // PingAndWarmResponse is mostly empty, but the call succeeding is the main test
+}
+
+#[tokio::test]
+#[ignore = "requires BIGTABLE_EMULATOR_HOST"]
+async fn test_read_modify_write_row_increment() {
+    if !emulator_is_configured() {
+        panic!("BIGTABLE_EMULATOR_HOST must be set to run this test");
+    }
+
+    let connection: BigTableConnection = create_connection(false).await.expect("Failed to connect");
+    let mut bigtable = connection.client();
+
+    let test_key = format!("rmw_increment_test_{}", std::process::id());
+
+    // First, write an initial value (as bytes representing an i64)
+    let initial_value: i64 = 100;
+    let write_request = MutateRowRequest {
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
+        row_key: test_key.clone().into_bytes(),
+        mutations: vec![Mutation {
+            mutation: Some(mutation::Mutation::SetCell(SetCell {
+                family_name: "cf1".to_owned(),
+                column_qualifier: "counter".to_owned().into_bytes(),
+                timestamp_micros: -1,
+                value: initial_value.to_be_bytes().to_vec(),
+            })),
+        }],
+        ..MutateRowRequest::default()
+    };
+    bigtable
+        .mutate_row(write_request)
+        .await
+        .expect("Failed to write initial value");
+
+    // Now use read_modify_write_row to increment the value
+    let increment_amount: i64 = 42;
+    let rmw_request = ReadModifyWriteRowRequest {
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
+        row_key: test_key.clone().into_bytes(),
+        rules: vec![ReadModifyWriteRule {
+            family_name: "cf1".to_owned(),
+            column_qualifier: "counter".to_owned().into_bytes(),
+            rule: Some(Rule::IncrementAmount(increment_amount)),
+        }],
+        ..ReadModifyWriteRowRequest::default()
+    };
+
+    let response = bigtable.read_modify_write_row(rmw_request).await;
+    assert!(
+        response.is_ok(),
+        "Failed to read_modify_write_row: {:?}",
+        response.err()
+    );
+
+    let response = response.unwrap();
+    let row = response
+        .get_ref()
+        .row
+        .as_ref()
+        .expect("Expected row in response");
+
+    // Verify the row key matches
+    assert_eq!(row.key, test_key.clone().into_bytes());
+
+    // Find the modified cell and verify the value
+    let family = row
+        .families
+        .iter()
+        .find(|f| f.name == "cf1")
+        .expect("Expected cf1 family");
+    let column = family
+        .columns
+        .iter()
+        .find(|c| c.qualifier == "counter".as_bytes())
+        .expect("Expected counter column");
+    let cell = column.cells.first().expect("Expected at least one cell");
+
+    // The value should be the incremented amount
+    let result_value = i64::from_be_bytes(
+        cell.value
+            .as_slice()
+            .try_into()
+            .expect("Expected 8 bytes for i64"),
+    );
+    assert_eq!(
+        result_value,
+        initial_value + increment_amount,
+        "Expected incremented value"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires BIGTABLE_EMULATOR_HOST"]
+async fn test_read_modify_write_row_append() {
+    if !emulator_is_configured() {
+        panic!("BIGTABLE_EMULATOR_HOST must be set to run this test");
+    }
+
+    let connection: BigTableConnection = create_connection(false).await.expect("Failed to connect");
+    let mut bigtable = connection.client();
+
+    let test_key = format!("rmw_append_test_{}", std::process::id());
+
+    // First, write an initial value
+    let initial_value = "Hello";
+    let write_request = MutateRowRequest {
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
+        row_key: test_key.clone().into_bytes(),
+        mutations: vec![Mutation {
+            mutation: Some(mutation::Mutation::SetCell(SetCell {
+                family_name: "cf1".to_owned(),
+                column_qualifier: "greeting".to_owned().into_bytes(),
+                timestamp_micros: -1,
+                value: initial_value.as_bytes().to_vec(),
+            })),
+        }],
+        ..MutateRowRequest::default()
+    };
+    bigtable
+        .mutate_row(write_request)
+        .await
+        .expect("Failed to write initial value");
+
+    // Now use read_modify_write_row to append to the value
+    let append_value = ", World!";
+    let rmw_request = ReadModifyWriteRowRequest {
+        table_name: bigtable.get_full_table_name(TABLE_NAME),
+        row_key: test_key.clone().into_bytes(),
+        rules: vec![ReadModifyWriteRule {
+            family_name: "cf1".to_owned(),
+            column_qualifier: "greeting".to_owned().into_bytes(),
+            rule: Some(Rule::AppendValue(append_value.as_bytes().to_vec())),
+        }],
+        ..ReadModifyWriteRowRequest::default()
+    };
+
+    let response = bigtable.read_modify_write_row(rmw_request).await;
+    assert!(
+        response.is_ok(),
+        "Failed to read_modify_write_row: {:?}",
+        response.err()
+    );
+
+    let response = response.unwrap();
+    let row = response
+        .get_ref()
+        .row
+        .as_ref()
+        .expect("Expected row in response");
+
+    // Find the modified cell and verify the value
+    let family = row
+        .families
+        .iter()
+        .find(|f| f.name == "cf1")
+        .expect("Expected cf1 family");
+    let column = family
+        .columns
+        .iter()
+        .find(|c| c.qualifier == "greeting".as_bytes())
+        .expect("Expected greeting column");
+    let cell = column.cells.first().expect("Expected at least one cell");
+
+    let result_value = String::from_utf8(cell.value.clone()).expect("Expected valid UTF-8");
+    assert_eq!(
+        result_value,
+        format!("{}{}", initial_value, append_value),
+        "Expected appended value"
+    );
 }

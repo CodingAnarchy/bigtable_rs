@@ -1,6 +1,5 @@
 use bigtable_rs::bigtable;
 use bigtable_rs::google::bigtable::v2::SampleRowKeysRequest;
-use env_logger;
 use std::error::Error;
 use std::time::Duration;
 
@@ -31,7 +30,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let mut response = bigtable.sample_row_keys(request).await?;
 
-    while let Some(res) = response.message().await? {
+    while let Some(res) = response.next().await {
+        let res = res?;
         println!(
             "key: {}, offset_bytes: {}",
             String::from_utf8(res.row_key).unwrap(),

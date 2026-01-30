@@ -5,7 +5,6 @@ use bigtable_rs::google::bigtable::v2::row_filter::Filter;
 use bigtable_rs::google::bigtable::v2::{
     MutateRowRequest, Mutation, ReadRowsRequest, RowFilter, RowSet,
 };
-use env_logger;
 use gcp_auth::CustomServiceAccount;
 use std::error::Error;
 use std::sync::Arc;

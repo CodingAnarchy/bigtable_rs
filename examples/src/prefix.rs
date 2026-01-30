@@ -1,7 +1,6 @@
 use bigtable_rs::bigtable;
 use bigtable_rs::google::bigtable::v2::row_filter::{Chain, Filter};
 use bigtable_rs::google::bigtable::v2::{ReadRowsRequest, RowFilter};
-use env_logger;
 use std::error::Error;
 use std::time::Duration;
 

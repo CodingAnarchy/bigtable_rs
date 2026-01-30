@@ -36,6 +36,10 @@ default = ["tonic-tls-aws-lc"]
 # allows choosing between tonic/tls-*
 tonic-tls-aws-lc = ["tonic/tls-aws-lc"]
 tonic-tls-ring = ["tonic/tls-ring"]
+# Exposes raw tonic client access methods. Enable this feature if you need
+# direct access to the underlying BigtableClient. Note that this may cause
+# version conflicts if your crate uses a different tonic version.
+tonic-types = []
 
 
 [dev-dependencies]
